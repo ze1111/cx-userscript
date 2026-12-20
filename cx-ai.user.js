@@ -2,7 +2,7 @@
 // @name         Zemanman 学习助手 · AI 版
 // @name:en      Zemanman Study Assistant (AI Edition)
 // @namespace    zemanman-local
-// @version      4.1.4
+// @version      4.1.5
 // @description  学习通自动刷课 + AI 答题。只使用你自己配置的 AI 接口，不接任何收费题库、不向第三方回传数据。AI 自定义仅 4 项：接口地址、API Key、模型、思考程度；视频倍速默认 1x 可调。
 // @author       local
 // @license      MIT
@@ -15,8 +15,8 @@
 // @grant        GM_addStyle
 // @connect      *
 // @storageName  zemanman-ai
-// @updateURL    https://cdn.jsdelivr.net/gh/ze1111/cx-userscript@main/cx-ai.meta.js
-// @downloadURL  https://cdn.jsdelivr.net/gh/ze1111/cx-userscript@main/cx-ai.user.js
+// @updateURL    https://github.com/ze1111/cx-userscript/releases/latest/download/cx-ai.meta.js
+// @downloadURL  https://github.com/ze1111/cx-userscript/releases/latest/download/cx-ai.user.js
 // ==/UserScript==
 // ============================================================================
 // Zemanman 学习助手 · AI 版（v4.1）
@@ -27,16 +27,17 @@
 //      视频、文档、章节测试、作业、考试全部自动处理，不再提供多余开关。
 //   4. v4.1：进度条按「已完成章节 + 当前任务」实时同步（视频按实际上报进度、章节测试按题目进度），
 //      运行日志与答题页面左右并排显示，视频倍速可自选（默认 1x），已完成时剩余任务点归 0。
-//   5. 自动更新（v4.1.3）：@updateURL/@downloadURL 走 GitHub 仓库 + jsDelivr CDN（不暴露任何服务器 IP）：
-//      https://cdn.jsdelivr.net/gh/ze1111/cx-userscript@main/cx-ai.meta.js
-//      https://cdn.jsdelivr.net/gh/ze1111/cx-userscript@main/cx-ai.user.js
-//      必须“从 URL 安装”（浏览器打开上面的 user.js 点安装/更新）。若在篡改猴编辑器里手动粘贴/修改，
-//      篡改猴会标记“本地修改（user_modified）”并跳过自动更新检查。发布新版本见 README 第 2.2 节。
+//   5. 自动更新（v4.1.4）：@updateURL/@downloadURL 走 GitHub Releases 的 latest 地址（不暴露任何服务器 IP）：
+//      https://github.com/ze1111/cx-userscript/releases/latest/download/cx-ai.meta.js
+//      https://github.com/ze1111/cx-userscript/releases/latest/download/cx-ai.user.js
+//      必须“从 URL 安装”（修改版可在篡改猴 → 实用工具 → 从 URL 安装，粘贴上面的 user.js 地址）。
+//      若在篡改猴编辑器里手动粘贴/修改，篡改猴会标记“本地修改（user_modified）”并跳过自动更新检查。
+//      发布新版本见 README 第 2.2 节。
 //
 // ⚠ 安装/更新注意：
 //   旧的 v3.2 / v3.3 脚本元数据里残留了占位域名的 updateURL/downloadURL，会被篡改猴默认黑名单命中
 //   （显示“此脚本已被列入黑名单！”并且完全不注入）；v4 全新安装前请先删除那些旧脚本。
-//   本文件的更新地址是 jsDelivr CDN（GitHub 仓库 ze1111/cx-userscript），不属于黑名单域名。
+//   本文件的更新地址是 GitHub Releases（仓库 ze1111/cx-userscript），不属于黑名单域名。
 //
 // ⚠ 首次调用 AI 时，篡改猴会弹出「一个用户脚本试图访问跨源资源」，
 //   请选择「总是允许」/「总是允许所有域名」，否则 AI 请求会被拦截。
