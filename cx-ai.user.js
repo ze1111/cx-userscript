@@ -2,7 +2,7 @@
 // @name         Zemanman 学习助手 · AI 版
 // @name:en      Zemanman Study Assistant (AI Edition)
 // @namespace    zemanman-local
-// @version      4.1.6
+// @version      4.1.8
 // @description  学习通自动刷课 + AI 答题。只使用你自己配置的 AI 接口，不接任何收费题库、不向第三方回传数据。AI 自定义仅 4 项：接口地址、API Key、模型、思考程度；视频倍速默认 1x 可调。
 // @author       local
 // @license      MIT
@@ -27,12 +27,14 @@
 //      视频、文档、章节测试、作业、考试全部自动处理，不再提供多余开关。
 //   4. v4.1：进度条按「已完成章节 + 当前任务」实时同步（视频按实际上报进度、章节测试按题目进度），
 //      运行日志与答题页面左右并排显示，视频倍速可自选（默认 1x），已完成时剩余任务点归 0。
-//   5. 自动更新（v4.1.4）：@updateURL/@downloadURL 走 GitHub Releases 的 latest 地址（不暴露任何服务器 IP）：
+//   5. 自动更新（v4.1.4 起）：@updateURL/@downloadURL 走 GitHub Releases 的 latest 地址（不暴露任何服务器 IP）：
 //      https://github.com/ze1111/cx-userscript/releases/latest/download/cx-ai.meta.js
 //      https://github.com/ze1111/cx-userscript/releases/latest/download/cx-ai.user.js
 //      必须“从 URL 安装”（修改版可在篡改猴 → 实用工具 → 从 URL 安装，粘贴上面的 user.js 地址）。
 //      若在篡改猴编辑器里手动粘贴/修改，篡改猴会标记“本地修改（user_modified）”并跳过自动更新检查。
 //      发布新版本见 README 第 2.2 节。
+//   6. v4.1.7（本地测试版，暂未发布）：新增新版作业页（mooc2/work/dowork）自动作答，支持单选 / 多选 /
+//      判断 / 填空 / 简答（UEditor）；新版作业列表页不再强制切回旧版，点开作业即可自动填答案。
 //
 // ⚠ 安装/更新注意：
 //   旧的 v3.2 / v3.3 脚本元数据里残留了占位域名的 updateURL/downloadURL，会被篡改猴默认黑名单命中
@@ -237,6 +239,10 @@
             if (!pd) pd = panDuan(String(q.tm || ''));
             return pd === 'w' ? '错' : '对';
         }
+        // 简答 / 名词解释 / 论述 / 计算：直接返回文本（保留换行，不映射选项）
+        if (q.type >= 4) {
+            return arr.map((x) => String(x == null ? '' : x).trim()).filter((x) => x !== '').join('\n');
+        }
         // 单选 / 多选：映射回选项原文
         const picked = [];
         for (const x of arr) {
@@ -271,8 +277,8 @@
         return picked[0] || '';
     }
     function aiPrompt(q, retry) {
-        const typeNames = { 0: '单选题', 1: '多选题', 2: '填空题', 3: '判断题' };
-        const tn = typeNames[q.type] || '单选题';
+        const typeNames = { 0: '单选题', 1: '多选题', 2: '填空题', 3: '判断题', 4: '简答题', 5: '名词解释', 6: '论述题', 7: '计算题' };
+        const tn = typeNames[q.type] || (q.type >= 4 ? '简答题' : '单选题');
         const lines = [];
         if (q.cname) lines.push('课程：' + q.cname);
         lines.push('题型：' + tn);
@@ -289,6 +295,7 @@
         if (q.type === 0) fmt = '单选题：answer 只放 1 个选项字母，例如 {"answer":["A"]}';
         else if (q.type === 1) fmt = '多选题：answer 放全部正确选项字母，例如 {"answer":["A","C"]}';
         else if (q.type === 3) fmt = '判断题：answer 只放 "对" 或 "错"，例如 {"answer":["对"]}';
+        else if (q.type >= 4) fmt = '简答/计算题：answer 放完整解答文本（可多行），例如 {"answer":["..."]}';
         else fmt = '填空题：answer 按空位顺序放答案文本，例如 {"answer":["答案1","答案2"]}';
         return '你是严谨的课程答题助手。请认真分析题目，给出最可能的正确答案。' +
             (retry ? '\n注意：上一次输出无法解析，这次必须只输出一个合法 JSON 对象，不要任何解释、不要 markdown 代码块。' : '') +
@@ -434,7 +441,7 @@
                     if (!obj) obj = aiFallbackObj(q, text);
                     const ans = aiMapAnswer(q, obj);
                     if (!ans) throw new Error('AI 未给出可解析的答案（原始返回：' + String(text).replace(/\s+/g, ' ').slice(0, 120) + '）');
-                    const typeName = q.type === 0 ? '单选' : q.type === 1 ? '多选' : q.type === 2 ? '填空' : '判断';
+                    const typeName = ({ 0: '单选', 1: '多选', 2: '填空', 3: '判断', 4: '简答', 5: '名词解释', 6: '论述', 7: '计算' })[q.type] || '判断';
                     aiLog('AI 作答 [' + typeName + '] ' + q.tm.slice(0, 46) + ' → ' + ans.replace(/#!#/g, ' / ').replace(/#/g, ' / ') +
                         '（' + cfg.model + (cfg.effort !== 'auto' ? ' · 思考:' + cfg.effort : '') + ' · ' + ((Date.now() - startAt) / 1000).toFixed(1) + 's）', 'green');
                     return { code: 1, data: ans, left: 9999, msg: 'ai' };
@@ -3268,13 +3275,449 @@
         }
         main()
     }
-    else if ($l.includes('mooc2/work/list?') || $l.includes('mooc-ans/mooc2/work/dowork?')) {
-        let classId = $s['clazzid'] || $s['classid'] || $s['classId'] || $s['classId'],
-            courseId = $s['courseid'] || $s['courseId'];
-        if (confirm('【Zemanman 学习助手】\n使用此脚本刷作业需要将页面切换为旧版学习通，是否切换？')) {
-            GM_setValue('directToWork', true);
-            $w.top.location.href = $protocol + $w.location.host.replace(/^.*?\./ig, 'mooc1.') + '/visit/stucoursemiddle?courseid=' + courseId + '&clazzid=' + classId;
+    // ==================== 新版作业页（mooc2/work/dowork，2023+ 页面结构） ====================
+    // 页面结构：div.questionLi.fontLabel.singleQuesId[data=<qid>][typename]
+    //   h3.mark_name > span.colorShallow + 题干
+    //   input[name="answertype<qid>"][value="0|1|2|3|4..."] + input[name="answer<qid>"]
+    //   div.stem_answer > div.answerBg[qid][qtype] > span.num_option[data] + div.answer_p
+    //   填空：input[type=text][name="answerEditor<qid><n>"]；简答：textarea[name="answer<qid>"]（UEditor 镜像）
+    else if ($l.includes('/mooc2/work/dowork')) {
+        let host = hostList[0]
+        let token
+        const popup = new PopupTool();
+        function waitMinimized() {
+            return new Promise((resolve, reject) => {
+                if (!popup.minimized) {
+                    resolve()
+                }
+                let r = setInterval(function () {
+                    if (!popup.minimized) {
+                        clearInterval(r)
+                        resolve()
+                    }
+                }, 500)
+            })
         }
+        function addLog(info, color = 'black') {
+            info = `<span style="color:${color};">${info}</span>`
+            popup.addLog(info)
+        }
+        $w.logs = {
+            addLog: (log, color = 'black') => {
+                addLog(log, color);
+            },
+            clear: () => { }
+        }
+        function nhEsc(s) {
+            return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        function nhNorm(s) {
+            return String(s == null ? '' : s).replace(/\s+/g, '').toLowerCase();
+        }
+        function nhQidOf(qE, idx) {
+            let qid = qE.getAttribute('data') || '';
+            if (!qid) {
+                const m = String(qE.id || '').match(/^question(.+)$/);
+                if (m) qid = m[1];
+            }
+            if (!qid) {
+                const n = qE.querySelector('input[name^="answertype"], input[name^="answer"]');
+                if (n) {
+                    const m = (n.getAttribute('name') || '').match(/^(?:answertype|answer)(.+)$/);
+                    if (m) qid = m[1];
+                }
+            }
+            return qid || ('idx' + idx);
+        }
+        function nhTypeOf(qE, qid) {
+            const ti = qE.querySelector('input[name="answertype' + qid + '"]') || qE.querySelector('input[name^="answertype"]');
+            if (ti) {
+                const v = String(ti.value == null ? '' : ti.value).trim();
+                if (/^\d+$/.test(v)) return v;
+            }
+            const label = String(qE.getAttribute('typename') || '') + ' ' + String((qE.querySelector('.colorShallow') || {}).textContent || '');
+            const map = [['不定项', '1'], ['多选', '1'], ['单选', '0'], ['填空', '2'], ['判断', '3'], ['名词解释', '5'], ['简答', '4'], ['问答', '4'], ['论述', '6'], ['计算', '7']];
+            for (const item of map) {
+                if (label.indexOf(item[0]) >= 0) return item[1];
+            }
+            return '0';
+        }
+        function nhStemOf(qE) {
+            const el = qE.querySelector('.mark_name') || qE.querySelector('.Zy_TItle') || qE.querySelector('h3') || qE;
+            let html = '';
+            try {
+                const clone = el.cloneNode(true);
+                clone.querySelectorAll('.colorShallow, .newZy_TItle, .num_option, .qnoRow, .qnoText').forEach((n) => {
+                    try { n.remove() } catch (e) { }
+                });
+                html = clone.innerHTML || '';
+            } catch (e) {
+                html = el.innerHTML || '';
+            }
+            let s = trim(html).replace(/^\s*\d+\s*[.、)]\s*/, '');
+            s = s.replace(/^[（(【\[]?\s*(?:单选题|多选题|不定项选择题|填空题|判断题|简答题|名词解释|论述题|计算题|问答题)(?:\s*[,，]\s*[\d.]+\s*分)?\s*[)）】\]]?\s*/, '');
+            return s;
+        }
+        function nhOptionsOf(qE) {
+            let nodes = Array.from(qE.querySelectorAll('.stem_answer .answerBg'));
+            if (!nodes.length) nodes = Array.from(qE.querySelectorAll('.answerBg'));
+            nodes = nodes.filter((n, i) => nodes.indexOf(n) === i);
+            return nodes.map((el, i) => {
+                const numEl = el.querySelector('.num_option, [class*="num_option"]');
+                const data = numEl ? String(numEl.getAttribute('data') || '').trim() : '';
+                const letterTxt = numEl ? trim(numEl.innerHTML) : '';
+                const textHtml = (el.querySelector('.answer_p') || el).innerHTML;
+                return {
+                    el,
+                    data,
+                    letter: /^[A-Ha-h]$/.test(letterTxt) ? letterTxt.toUpperCase() : String.fromCharCode(65 + i),
+                    text: trim(textHtml)
+                };
+            });
+        }
+        function nhFindEditor(field) {
+            if (!field) return null;
+            let ue = null;
+            try { ue = $w.UE || (typeof UE !== 'undefined' ? UE : null); } catch (e) { ue = $w.UE || null; }
+            if (!ue) return null;
+            const name = field.getAttribute('name') || '';
+            const id = field.getAttribute('id') || '';
+            const keys = [name, id].filter(Boolean);
+            for (const k of keys) {
+                try {
+                    if (typeof ue.getEditor === 'function') {
+                        const ed = ue.getEditor(k);
+                        if (ed) return ed;
+                    }
+                } catch (e) { }
+                if (ue.instants && ue.instants[k]) return ue.instants[k];
+            }
+            if (ue.instants) {
+                try {
+                    const ks = Object.keys(ue.instants);
+                    const hit = ks.find((k) => keys.some((n) => k.indexOf(n) >= 0 || n.indexOf(k) >= 0));
+                    if (hit) return ue.instants[hit];
+                } catch (e) { }
+            }
+            return null;
+        }
+        function nhSetField(field, value) {
+            if (!field) return false;
+            value = String(value == null ? '' : value);
+            const ed = nhFindEditor(field);
+            if (ed && typeof ed.setContent === 'function') {
+                try {
+                    const html = value.split(/\r?\n/).map((line) => {
+                        const m = line.match(/^[ \t]+/);
+                        const indent = m ? m[0] : '';
+                        const rest = indent ? line.slice(indent.length) : line;
+                        const nbsp = indent.replace(/\t/g, '    ').replace(/ /g, '&nbsp;');
+                        return '<p>' + (nbsp + nhEsc(rest) || '<br/>') + '</p>';
+                    }).join('');
+                    ed.setContent(html);
+                    if (typeof ed.sync === 'function') ed.sync();
+                    try {
+                        field.dispatchEvent(new Event('input', { bubbles: true }));
+                        field.dispatchEvent(new Event('change', { bubbles: true }));
+                    } catch (e) { }
+                    return true;
+                } catch (e) { }
+            }
+            try {
+                if (field.isContentEditable) field.textContent = value;
+                else field.value = value;
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+                field.dispatchEvent(new Event('change', { bubbles: true }));
+                field.dispatchEvent(new Event('keyup', { bubbles: true }));
+                return true;
+            } catch (e) { return false; }
+        }
+        function nhGetFieldText(field) {
+            if (!field) return '';
+            const ed = nhFindEditor(field);
+            if (ed && typeof ed.getContent === 'function') {
+                try { return beforeTrim(ed.getContent()); } catch (e) { }
+            }
+            if (field.isContentEditable) return beforeTrim(String(field.textContent || ''));
+            return beforeTrim(String(field.value == null ? '' : field.value));
+        }
+        function nhClearChoices(opts) {
+            for (const o of opts) {
+                const cls = String(o.el.className || '');
+                if (cls.indexOf('check_answer') >= 0 || o.el.getAttribute('aria-checked') === 'true') {
+                    try { o.el.click(); } catch (e) { }
+                }
+            }
+        }
+        async function main() {
+            ctk(token)
+            await (function () {
+                return new Promise((resolve) => {
+                    let r = setInterval(function () {
+                        if (typeof $w.left !== 'undefined' && typeof $w.left === 'number' && !Number.isNaN($w.left)) {
+                            popup.setRestCount($w.left)
+                            clearInterval(r)
+                            resolve()
+                        }
+                    }, 500)
+                })
+            })()
+            let courseName = '作业'
+            try {
+                const ce = $d.querySelector('div.headerwrap>h1>span[title="frdgsgdrs"]>a') || $d.querySelector('.headerwrap h1 a') || $d.querySelector('.headerwrap h1') || $d.querySelector('h2.h2_subject');
+                const t = ce ? String(ce.innerText || ce.textContent || '').trim() : '';
+                if (t && t.length > 1 && t.length < 30) courseName = t;
+            } catch (e) { }
+            const courseId = $s['courseid'] || $s['courseId'] || ($d.querySelector('#courseId') || {}).value || '';
+            const wid = ($d.querySelector('#workId') || {}).value || ($d.querySelector('#workLibraryId') || {}).value || '';
+            popup.setBaseInfo('<span style="color:green;">正在作答新版作业</span>')
+            addLog('检测到新版作业页（mooc2/work/dowork），等待题目加载...');
+            let tmEs = [];
+            for (let w = 0; w < 60; w++) {
+                const all = Array.from($d.querySelectorAll('.questionLi'));
+                tmEs = all.filter((n, i) => all.indexOf(n) === i && !all.some((o) => o !== n && o.contains(n)));
+                if (tmEs.length > 0) break;
+                await sleep(500);
+            }
+            if (!tmEs.length) {
+                addLog('没有找到新版作业题目（可能页面结构变化或还没加载完）', 'red');
+                popup.setBaseInfo('<span style="color:red;">未识别到新版题目</span>')
+                if (confirm('【Zemanman 学习助手】\n未识别到新版作业题目，是否切换到旧版学习通作答？')) {
+                    const classId2 = $s['clazzid'] || $s['classid'] || $s['classId'];
+                    const courseId2 = $s['courseid'] || $s['courseId'] || courseId;
+                    GM_setValue('directToWork', true);
+                    const oldUrl = $protocol + $w.location.host.replace(/^.*?\./ig, 'mooc1.') + '/visit/stucoursemiddle?courseid=' + courseId2 + '&clazzid=' + classId2;
+                    try { $w.top.location.href = oldUrl; } catch (e) { $w.location.href = oldUrl; }
+                }
+                return;
+            }
+            // 等题目数量稳定后再开始，避免只加载了前几题时就开始作答
+            let lastCount = -1, stable = 0;
+            for (let w = 0; w < 20; w++) {
+                const all = Array.from($d.querySelectorAll('.questionLi'));
+                const cur = all.filter((n, i) => all.indexOf(n) === i && !all.some((o) => o !== n && o.contains(n))).length;
+                if (cur === lastCount) stable++; else { stable = 0; lastCount = cur; }
+                if (stable >= 2) break;
+                await sleep(350);
+            }
+            const allNow = Array.from($d.querySelectorAll('.questionLi'));
+            tmEs = allNow.filter((n, i) => allNow.indexOf(n) === i && !allNow.some((o) => o !== n && o.contains(n)));
+            const total = tmEs.length;
+            addLog('共找到 ' + total + ' 道题，开始自动作答');
+            await sleep(600);
+            let answered = 0;
+            for (let i = 0; i < total; i++) {
+                const qE = tmEs[i];
+                await waitMinimized();
+                let qid = nhQidOf(qE, i);
+                let tmT = nhTypeOf(qE, qid);
+                let question = nhStemOf(qE);
+                let opts = nhOptionsOf(qE);
+                let optionsList = opts.map((o) => o.text);
+                let fields = [];
+                if (tmT === '2') {
+                    fields = Array.from(qE.querySelectorAll('input[type="text"], input:not([type])')).filter((el) => !/^(answertype|type)\d/.test(el.getAttribute('name') || ''));
+                    if (!fields.length) {
+                        fields = Array.from(qE.querySelectorAll('input[name^="answerEditor"]')).filter((el) => String(el.type || '').toLowerCase() !== 'hidden');
+                    }
+                    if (!fields.length) {
+                        fields = Array.from(qE.querySelectorAll('textarea')).filter((el) => !/^(answertype|type)\d/.test(el.getAttribute('name') || ''));
+                    }
+                } else if (!['0', '1', '2', '3'].includes(tmT)) {
+                    let ta = qE.querySelector('textarea[name="answer' + qid + '"]');
+                    if (!ta) ta = Array.from(qE.querySelectorAll('textarea')).find((el) => !/^(answertype|type)\d/.test(el.getAttribute('name') || ''));
+                    if (ta) fields = [ta];
+                    else fields = Array.from(qE.querySelectorAll('[contenteditable="true"]'));
+                }
+                const answernum = tmT === '2' ? fields.length : 0;
+                if (!question) {
+                    addLog('第 ' + (i + 1) + ' 题题干为空，跳过', 'red');
+                    continue;
+                }
+                if ((tmT === '0' || tmT === '1' || tmT === '3') && !opts.length) {
+                    addLog('第 ' + (i + 1) + ' 题没有找到选项，跳过', 'red');
+                    continue;
+                }
+                if (tmT === '2' && !fields.length) {
+                    addLog('第 ' + (i + 1) + ' 题没有找到填空输入框，跳过', 'red');
+                    continue;
+                }
+                if (!['0', '1', '2', '3'].includes(tmT) && !fields.length) {
+                    addLog('第 ' + (i + 1) + ' 题没有找到作答输入框，跳过', 'red');
+                    continue;
+                }
+                let optionsListJson = encodeURIComponent(JSON.stringify(optionsList));
+                let starttime = Date.now();
+                let ai = GM_getValue('aiAnswer', false) ? '1' : '0';
+                let tkResultJson = await brequest({
+                    method: 'post',
+                    headers: {
+                        "Content-Type": "application/x-www-form-urlencoded"
+                    },
+                    data: 'tm=' + encodeURIComponent(question) + '&answernum=' + answernum + '&type=' + tmT + '&wid=' + encodeURIComponent(wid) + '&cid=' + encodeURIComponent(courseId) + '&options=' + optionsListJson + '&ai=' + ai + '&coursename=' + encodeURIComponent(courseName),
+                    timeout: 2e4,
+                    url: host + 'api/query?token=' + (getTkToken()) + '&version=' + $version
+                });
+                let costtime = Date.now() - starttime;
+                let sleeptime = $n(2, 3) - costtime;
+                if (sleeptime < 0) sleeptime = 100;
+                await sleep(sleeptime);
+                await waitMinimized();
+                if (!tkResultJson) {
+                    addLog('第 ' + (i + 1) + ' 题未找到答案：' + question, 'red');
+                    continue;
+                }
+                if (tkResultJson.code != 1) {
+                    addLog('第 ' + (i + 1) + ' 题 AI 接口错误：' + (tkResultJson.msg || '未知原因'), 'red');
+                    continue;
+                }
+                let answer = tkResultJson.data == null ? '' : String(tkResultJson.data);
+                if (tkResultJson.left !== undefined && tkResultJson.left !== null) {
+                    $w.left = tkResultJson.left;
+                    popup.setRestCount(tkResultJson.left);
+                }
+                const typeLabels = { '0': '单选', '1': '多选', '2': '填空', '3': '判断', '4': '简答', '5': '名词解释', '6': '论述', '7': '计算' };
+                let ok = false;
+                if (tmT === '0' || tmT === '1' || tmT === '3') {
+                    let chosen = [];
+                    if (tmT === '3') {
+                        let pd = panDuan(answer) || panDuan(question);
+                        if (!pd) pd = (nhNorm(answer).indexOf('错') >= 0 || nhNorm(answer).indexOf('false') >= 0 || nhNorm(answer).indexOf('b') >= 0) ? 'w' : 'r';
+                        for (const o of opts) {
+                            const norm = nhNorm(o.text);
+                            const data = nhNorm(o.data);
+                            const isRight = norm.indexOf('对') >= 0 || norm.indexOf('正确') >= 0 || norm.indexOf('√') >= 0 || norm.indexOf('true') >= 0 || data === 'true' || data === 'a';
+                            const isWrong = norm.indexOf('错') >= 0 || norm.indexOf('错误') >= 0 || norm.indexOf('×') >= 0 || norm.indexOf('false') >= 0 || data === 'false' || data === 'b';
+                            if ((pd === 'r' && isRight) || (pd === 'w' && isWrong)) {
+                                chosen.push(o);
+                                break;
+                            }
+                        }
+                        if (!chosen.length && opts.length) chosen.push(pd === 'w' ? opts[opts.length - 1] : opts[0]);
+                    } else {
+                        let parts = tmT === '1' ? answer.split('#') : [answer];
+                        const normParts = parts.map(nhNorm).filter(Boolean);
+                        for (const p of normParts) {
+                            let hit = opts.find((o) => nhNorm(o.text) === p);
+                            if (!hit) hit = opts.find((o) => { const n = nhNorm(o.text); return n && (n.indexOf(p) >= 0 || p.indexOf(n) >= 0); });
+                            if (!hit) {
+                                const L = p.length === 1 ? p.toUpperCase() : '';
+                                if (L) hit = opts.find((o) => o.letter === L || nhNorm(o.data) === L.toLowerCase());
+                            }
+                            if (hit && chosen.indexOf(hit) < 0) chosen.push(hit);
+                        }
+                        if (!chosen.length && opts.length) {
+                            // 兜底：AI 返回无法匹配时，如果答案文本里包含某选项，取第一个匹配；仍没有则不乱选
+                            for (const o of opts) {
+                                const n = nhNorm(o.text);
+                                if (n && nhNorm(answer).indexOf(n) >= 0) { chosen.push(o); break; }
+                            }
+                        }
+                    }
+                    if (!chosen.length) {
+                        addLog('第 ' + (i + 1) + ' 题未匹配到选项：' + answer, 'red');
+                        continue;
+                    }
+                    nhClearChoices(opts);
+                    const targets = tmT === '1' ? chosen : [chosen[0]];
+                    for (const o of targets) {
+                        try { o.el.click(); } catch (e) { }
+                        await sleep(220);
+                    }
+                    await sleep(200);
+                    let clsOk = targets.every((o) => /check_answer/.test(String(o.el.className || '')));
+                    let hiddenOk = false;
+                    try {
+                        const hidden = qE.querySelector('input[name="answer' + qid + '"]');
+                        const hv = hidden ? String(hidden.value || '').trim() : '';
+                        if (hv) {
+                            if (tmT === '1') {
+                                const keys = targets.map((o) => String(o.data || o.letter || '').trim().toUpperCase()).filter(Boolean);
+                                hiddenOk = keys.length > 0 && keys.every((k) => hv.toUpperCase().indexOf(k) >= 0);
+                            } else if (tmT === '3') {
+                                const d = String(targets[0].data || '').toLowerCase();
+                                const hvLow = hv.toLowerCase();
+                                hiddenOk = (d && hvLow === d) || (d === 'true' && /^(true|对|正确|√|a)$/i.test(hv)) || (d === 'false' && /^(false|错|错误|×|b)$/i.test(hv));
+                            } else {
+                                const k = String(targets[0].data || targets[0].letter || '').toUpperCase();
+                                hiddenOk = k !== '' && hv.toUpperCase().indexOf(k) >= 0;
+                            }
+                        }
+                    } catch (e) { }
+                    ok = clsOk || hiddenOk;
+                    if (!ok) {
+                        addLog('第 ' + (i + 1) + ' 题已点击选项，但未检测到选中标记，请人工确认：' + nhEsc(question.slice(0, 36)), 'orange');
+                        continue;
+                    }
+                } else if (tmT === '2') {
+                    let answers = answer.split('#!#');
+                    for (let k = 0; k < fields.length; k++) {
+                        nhSetField(fields[k], answers[k] != null ? answers[k] : '');
+                        await sleep(160);
+                    }
+                    await sleep(200);
+                    let good = true;
+                    for (let k = 0; k < fields.length; k++) {
+                        const want = String(answers[k] != null ? answers[k] : '');
+                        if (!want) continue;
+                        const cur = nhGetFieldText(fields[k]);
+                        if (!cur || (cur.indexOf(want) < 0 && want.indexOf(cur) < 0 && nhNorm(cur).indexOf(nhNorm(want)) < 0)) {
+                            good = false;
+                            break;
+                        }
+                    }
+                    ok = good;
+                    if (!ok) {
+                        addLog('第 ' + (i + 1) + ' 题填空写入后回读不一致，请人工确认：' + nhEsc(question.slice(0, 36)), 'orange');
+                        continue;
+                    }
+                } else {
+                    nhSetField(fields[0], answer);
+                    await sleep(250);
+                    const want = beforeTrim(answer);
+                    const cur = nhGetFieldText(fields[0]);
+                    ok = !!cur && (!want || cur.indexOf(want) >= 0 || want.indexOf(cur) >= 0 || nhNorm(cur).indexOf(nhNorm(want)) >= 0);
+                    if (!ok) {
+                        addLog('第 ' + (i + 1) + ' 题答案写入后回读不一致，请人工确认：' + nhEsc(question.slice(0, 36)), 'orange');
+                        continue;
+                    }
+                }
+                if (ok) {
+                    answered++;
+                    const label = typeLabels[tmT] || tmT;
+                    addLog('第 ' + (i + 1) + '/' + total + ' 题 [' + label + '] ' + nhEsc(question.slice(0, 36)) + ' → ' + nhEsc(answer.replace(/#!#/g, ' / ').replace(/#/g, ' / ').slice(0, 100)), 'blue');
+                }
+                try { popup.setBaseInfo('<span style="color:green;">正在作答新版作业 ' + answered + '/' + total + '</span>') } catch (e) { }
+            }
+            addLog('新版作业作答完成：已处理 ' + answered + '/' + total + ' 题；请检查后自行保存/提交（不交别忘了点「暂时保存」）', 'green');
+            popup.setBaseInfo('<span style="color:green;">新版作业作答完成，请检查后保存/提交</span>');
+        }
+        host = await hostCheck()
+        if (!host) {
+            return
+        }
+        token = getTkToken()
+        if (!token) {
+            return
+        }
+        popup.setToken(token)
+        if (!confirm('【Zemanman 学习助手】\n检测到新版学习通作业页，是否开始自动作答？（只填答案、不自动提交，答完请检查后保存/提交）')) {
+            return;
+        }
+        main()
+    }
+    // 新版作业列表页：不再强制切回旧版；用户点开要做的作业，进入 dowork 页后由上面的分支自动作答
+    else if ($l.includes('mooc2/work/list?')) {
+        try {
+            if (!$w.__zmNewWorkTipShown) {
+                $w.__zmNewWorkTipShown = true;
+                const tip = $d.createElement('div');
+                tip.textContent = 'Zemanman：新版作业列表，直接点开要做的作业即可；进入作答页后会自动填答案（无需切换旧版）';
+                tip.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);background:#2563eb;color:#fff;padding:8px 16px;border-radius:8px;font-size:14px;z-index:2147483647;box-shadow:0 4px 16px rgba(0,0,0,.2);pointer-events:none;max-width:90vw;text-align:center;';
+                ($d.body || $d.documentElement).appendChild(tip);
+                setTimeout(function () { try { tip.remove() } catch (e) { } }, 9000);
+            }
+        } catch (e) { }
     }
     // 作业作答页面
     else if ($l.includes('work/doHomeWorkNew?') && $w.top == $w) {
