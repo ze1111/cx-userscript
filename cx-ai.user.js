@@ -2,7 +2,7 @@
 // @name         Zemanman 学习助手 · AI 版
 // @name:en      Zemanman Study Assistant (AI Edition)
 // @namespace    zemanman-local
-// @version      4.1.8
+// @version      4.1.14
 // @description  学习通自动刷课 + AI 答题。只使用你自己配置的 AI 接口，不接任何收费题库、不向第三方回传数据。AI 自定义仅 4 项：接口地址、API Key、模型、思考程度；视频倍速默认 1x 可调。
 // @author       local
 // @license      MIT
@@ -33,8 +33,16 @@
 //      必须“从 URL 安装”（修改版可在篡改猴 → 实用工具 → 从 URL 安装，粘贴上面的 user.js 地址）。
 //      若在篡改猴编辑器里手动粘贴/修改，篡改猴会标记“本地修改（user_modified）”并跳过自动更新检查。
 //      发布新版本见 README 第 2.2 节。
-//   6. v4.1.7（本地测试版，暂未发布）：新增新版作业页（mooc2/work/dowork）自动作答，支持单选 / 多选 /
+//   6. v4.1.8：新增新版作业页（mooc2/work/dowork）自动作答，支持单选 / 多选 /
 //      判断 / 填空 / 简答（UEditor）；新版作业列表页不再强制切回旧版，点开作业即可自动填答案。
+//      另有 Edge / Chrome 扩展版（源码 ../cx-extension/，发布包 cx-extension.zip）。
+//   7. v4.1.9 ~ v4.1.13（本地测试版，未发布）：视频任务状态解析容错（非 JSON 时输出 HTTP/返回片段）、
+//      缺少 property/objectid 时明确提示、循环错误日志带具体异常信息；扩展版同源请求改走页面 XHR；
+//      视频进度只统计未完成的任务点附件（不再把非任务点附件算进去）；已完成（isPassed）的任务点直接跳过不再重刷；
+//      刷章节控制台页面首次渲染立即注入 CSS（消除未样式化白屏闪烁）；视频进度条每 10 秒平滑推进
+//      （按上次真实上报值 + 已过时间估算，下一次上报后校准）；总进度 + 当前任务双进度条；日志改浅色背景；
+//      日志格式对齐原版（开始查询任务 / 开始查询任务引擎 / 共有N个任务点 / 开始刷视频 / 视频已观看X分钟）；
+//      任务引擎默认开启（查询超时 5 秒）。
 //
 // ⚠ 安装/更新注意：
 //   旧的 v3.2 / v3.3 脚本元数据里残留了占位域名的 updateURL/downloadURL，会被篡改猴默认黑名单命中
@@ -595,12 +603,17 @@
 .zm-card-title{font-size:15px;font-weight:650;margin-bottom:12px;}
 .zm-note{font-size:12px;color:#64748b;line-height:1.7;margin-top:8px;}
 .zm-progress-row{display:flex;align-items:center;gap:10px;margin:12px 0 14px;}
+.zm-progress-label{flex:0 0 52px;font-size:12px;color:#475569;white-space:nowrap;}
 .zm-progress{flex:1;height:16px;background:#e2e8f0;border-radius:999px;overflow:hidden;box-shadow:inset 0 1px 2px rgba(15,23,42,.06);}
 .zm-page #jdbar{height:100%;background:linear-gradient(90deg,#2563eb,#22c55e);border-radius:999px;transition:width .35s ease;min-width:3em;color:#fff;font-size:11px;font-weight:600;line-height:16px;text-align:center;overflow:hidden;white-space:nowrap;}
 .zm-progress-text{font-size:12px;color:#475569;white-space:nowrap;min-width:118px;text-align:right;font-variant-numeric:tabular-nums;}
+.zm-subprogress-row{margin-top:-6px;margin-bottom:14px;gap:10px;}
+.zm-progress-sub{height:12px;}
+.zm-page #zmsubbar{height:100%;background:linear-gradient(90deg,#0ea5e9,#22c55e);border-radius:999px;transition:width .35s ease;min-width:3em;color:#fff;font-size:10px;font-weight:600;line-height:12px;text-align:center;overflow:hidden;white-space:nowrap;}
+.zm-subprogress-text{min-width:118px;}
 .zm-speed-label{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#475569;}
 .zm-speed-label select{height:34px;border:1px solid #cbd5e1;border-radius:9px;padding:0 8px;font-size:13px;background:#fff;color:#0f172a;outline:none;font-family:inherit;}
-.zm-page #result{background:#0f172a;color:#e2e8f0;border-radius:12px;padding:12px 14px;height:320px;overflow:auto;font:12px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word;}
+.zm-page #result{background:#f8fafc;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;height:320px;overflow:auto;font:12px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word;}
 .zm-quiz-card{display:flex;flex-direction:column;min-width:0;}
 .zm-quiz-card #iframe_content{flex:1;height:320px;border-radius:12px;overflow:auto;background:#f8fafc;border:1px solid #e2e8f0;}
 .zm-quiz-card #iframe_content iframe{width:100%!important;height:100%!important;border:0!important;display:block;background:#fff;}
@@ -615,7 +628,7 @@
 .zm-pop-ai{border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;background:#f8fafc;}
 .zm-pop-ai summary{cursor:pointer;font-size:13px;color:#334155;outline:none;user-select:none;}
 .zm-pop-ai .zm-ai-form{margin-top:10px;}
-.zm-pop-log{background:#0f172a;color:#e2e8f0;border-radius:10px;padding:8px 10px;height:170px;overflow:auto;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word;}
+.zm-pop-log{background:#f8fafc;color:#0f172a;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;height:170px;overflow:auto;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-word;}
 .zm-pop-log>div{margin-bottom:2px;}
 `);
         } catch (e) { }
@@ -1304,8 +1317,8 @@
     try {
         $w.left = 9999;
         GM_setValue('tkLeft', 9999);
-        ['doVideo', 'doDocument', 'doWork', 'doLive', 'autoSubmit', 'doAI', 'aiAnswer'].forEach((k) => GM_setValue(k, true));
-        ['doRenwu', 'doNoMission'].forEach((k) => GM_setValue(k, false));
+        ['doVideo', 'doDocument', 'doWork', 'doLive', 'autoSubmit', 'doAI', 'aiAnswer', 'doRenwu'].forEach((k) => GM_setValue(k, true));
+        ['doNoMission'].forEach((k) => GM_setValue(k, false));
     } catch (e) { }
     if (checkDuoKai()) {
         return;
@@ -1528,8 +1541,14 @@
             <div class="zm-card-title">任务</div>
             <div style="font-size:14px;color:#334155;line-height:2;">任务点：共 <b id="totalNum">-</b> 个，剩余 <b id="leftNum">-</b> 个</div>
             <div class="zm-progress-row">
+                <span class="zm-progress-label">总进度</span>
                 <div class="zm-progress"><div id="jdbar" style="width:0%;min-width:3em;">0%</div></div>
                 <span id="zm-progress-text" class="zm-progress-text">0%</span>
+            </div>
+            <div class="zm-progress-row zm-subprogress-row">
+                <span class="zm-progress-label">当前任务</span>
+                <div class="zm-progress zm-progress-sub"><div id="zmsubbar" style="width:0%;min-width:3em;">0%</div></div>
+                <span id="zm-subprogress-text" class="zm-progress-text zm-subprogress-text">0%</span>
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
                 <button id="start" class="zm-btn zm-btn-primary">开始刷课</button>
@@ -1560,9 +1579,9 @@
 </div>
 </body>
 </html>`;
-            await sleep(100);
+            aiCssInjected = false;
             aiCss();
-            aiCssInjected = true;
+            await sleep(100);
             // 日志组件（start() 通过 $w.logs 写日志）
             $w.logs = {
                 addLog: function (str, color = "black") {
@@ -1628,7 +1647,7 @@
                 startButton.textContent = '任务运行中';
                 startButton.classList.add('zm-disabled');
                 startButton.onclick = () => { $layer('如需停止任务，请刷新页面'); };
-                $w.logs.addLog('开始查询任务（视频倍速 ' + beisu + 'x）', 'green');
+                $w.logs.addLog('开始查询任务', 'green');
                 try {
                     start().catch((e) => {
                         console.error(e);
@@ -1692,6 +1711,14 @@
                             bar.style.width = pct + "%";
                             bar.innerHTML = pct + "%";
                         }
+                        const sbar = $d.getElementById("zmsubbar");
+                        if (sbar) {
+                            const sp = Math.round(zmSubPct);
+                            sbar.style.width = sp + "%";
+                            sbar.innerHTML = sp + "%";
+                        }
+                        const stxt = $d.getElementById("zm-subprogress-text");
+                        if (stxt) stxt.textContent = Math.round(zmSubPct) + "%";
                         const txt = $d.getElementById("zm-progress-text");
                         if (txt) {
                             let t = pct + "%";
@@ -1783,7 +1810,7 @@
             if (GM_getValue('doRenwu', false)) {
                 logs.addLog('开始查询任务引擎');
                 let renwuyinqing = `https://mobilelearn.chaoxing.com/v2/apis/active/getData?DB_STRATEGY=DEFAULT&courseId=${courseId}&classId=${classId}`,
-                    renwu = await brequest({ 'url': renwuyinqing });
+                    renwu = await brequest({ 'url': renwuyinqing, 'timeout': 5000 });
                 if (renwu) {
                     try {
                         for (let mission of renwu.data) {
@@ -1982,6 +2009,7 @@
                             $uid = mArgJson.defaults['userid']
                         }
                         for (let i = 0, l = mArgJson.attachments.length; i < l; i++) {
+                                let zmCurJob = null;
                             try {
                                 while (1) {
                                     if (!$w.wait) {
@@ -1989,7 +2017,7 @@
                                     }
                                     await sleep(500);
                                 }
-                                let jobData = mArgJson.attachments[i];
+                                let jobData = zmCurJob = mArgJson.attachments[i];
                                 if (!jobData.job) {
                                     if (jobData.type == 'workid' && GM_getValue('doNoMission', false)) {
                                         console.log('有非任务点');
@@ -2002,9 +2030,13 @@
                                         jobData.property.name = jobData.property.bookname;
                                     }
                                 } catch (e) { }
+                                if (jobData.isPassed === true || jobData.isPassed === 'true' || jobData.isPassed === 1 || jobData.isPassed === '1') {
+                                    logs.addLog('任务点已完成，跳过：' + ((jobData.property && jobData.property.name) || jobData.type || '未命名任务'), 'gray');
+                                    continue;
+                                }
                                 let nowBar, barr;
-                                zmCurAttach = i;
-                                zmAttachTotal = mArgJson.attachments.length;
+                                zmCurAttach = mArgJson.attachments.slice(0, i).filter(function (x) { return x && x.job && !(x.isPassed === true || x.isPassed === 'true' || x.isPassed === 1 || x.isPassed === '1'); }).length;
+                                zmAttachTotal = mArgJson.attachments.filter(function (x) { return x && x.job && !(x.isPassed === true || x.isPassed === 'true' || x.isPassed === 1 || x.isPassed === '1'); }).length || 1;
                                 zmSubPct = 0;
                                 updateBar(0);
                                 loopType:
@@ -2013,6 +2045,10 @@
                                         if (!GM_getValue('doVideo', false)) {
                                             logs.addLog('跳过任务：' + jobData.property.name, 'red');
                                             break;
+                                        }
+                                        if (!jobData.property || !jobData.property.objectid) {
+                                            logs.addLog('视频任务信息不完整（缺少 property/objectid）：' + JSON.stringify(jobData || {}).slice(0, 260), 'red');
+                                            break loopType;
                                         }
                                         let videoFaceCaptureEnc = jobData.videoFaceCaptureEnc || '',
                                             attDurationEnc = jobData.attDurationEnc || '',
@@ -2036,7 +2072,16 @@
                                             allowBs = true
                                         }
                                         let videojs_id = String(parseInt($n(1000, 9999))),
-                                            videoInfo = JSON.parse(videoInfoResult.responseText);
+                                            videoInfo = (function () {
+                                            try { return JSON.parse(videoInfoResult.responseText); }
+                                            catch (e) {
+                                                logs.addLog('视频信息解析失败：' + ((jobData.property && jobData.property.name) || '') + '；HTTP ' + (videoInfoResult.status || '?') + '；返回：' + String(videoInfoResult.responseText || '').replace(/\s+/g, ' ').slice(0, 200), 'red');
+                                                return { __zmParseError: true };
+                                            }
+                                        })();
+                                        if (videoInfo.__zmParseError) {
+                                            break loopType;
+                                        }
                                         if (videoInfo.status != "success") {
                                             logs.addLog('视频还没有准备好，跳过此任务：' + jobData.property.name, 'red');
                                             break loopType;
@@ -2055,6 +2100,7 @@
                                             hasErr = false,
                                             min = 0,
                                             totalMin = parseFloat((videoInfo.duration / 60).toFixed(2));
+                                        let zmLastVt = 0, zmLastReportAt = Date.now();
                                         if (是否启用后台服务器 == '1') {
                                             let pushData = {
                                                 'uid': $uid,
@@ -2149,6 +2195,8 @@
                                             try {
                                                 let vt = Number((url.match(/[?&]playingTime=(\d+)/) || [])[1] || 0);
                                                 let vp = videoInfo.duration ? Math.min(100, Math.round(vt / videoInfo.duration * 100)) : Math.round((i + 1) / videoDatas.length * 100);
+                                                zmLastVt = vt;
+                                                zmLastReportAt = Date.now();
                                                 updateBar(vp);
                                             } catch (e) { }
                                             if (watchResultJson.isPassed) {
@@ -2202,7 +2250,14 @@
                                                     $w.timeTold = true;
                                                 }
                                             } catch (e) { console.log(e); }
-                                            await sleep(60000);
+                                            for (let zmWaitTick = 0; zmWaitTick < 60; zmWaitTick += 10) {
+                                            await sleep(10000);
+                                            try {
+                                                let zmElapsed = (Date.now() - zmLastReportAt) / 1000;
+                                                let zmEstVt = Math.min(videoInfo.duration, zmLastVt + zmElapsed * beisu);
+                                                updateBar(Math.min(100, Math.round(zmEstVt / videoInfo.duration * 100)));
+                                            } catch (e) { }
+                                        }
                                         }
                                     case 'document':
                                         if (!GM_getValue('doDocument', false)) {
@@ -3033,12 +3088,12 @@
                                 }
                             } catch (e) {
                                 console.log(e);
-                                try { logs.addLog('循环任务时出现无法预料的错误，请刷新页面重试', 'red') } catch (e) { }
+                                try { logs.addLog('循环任务时出错：' + ((e && (e.message || e)) || e) + (zmCurJob ? '（任务类型 ' + (zmCurJob.type || '?') + (zmCurJob.property && zmCurJob.property.name ? '：' + zmCurJob.property.name : '') + '）' : ''), 'red') } catch (e) { }
                             }
                         }
                     } catch (e) {
                         console.log(e);
-                        try { logs.addLog('循环章节时出现无法预料的错误，请刷新页面重试', 'red') } catch (e) { }
+                        try { logs.addLog('循环章节时出错（章节 ' + chapterId + '）：' + ((e && (e.message || e)) || e), 'red') } catch (e) { }
                     }
                 }
             }
